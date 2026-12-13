@@ -53,6 +53,7 @@ let cur = today();
 let view = 'mes';
 let pYear = null;
 const openSecs = new Set();
+const closedSecs = new Set(JSON.parse(localStorage.getItem('orcamento.fechados') || '[]'));
 const gName = s => s.name.replace(/\s*\([+-]\)\s*$/, '');
 const undo = [];
 
@@ -61,9 +62,14 @@ function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) return fix(s); } catch {}
   return blank();
 }
+const VARIA = /mercado|gasolina|combust|cart[ãa]o|fatura|nubank|inter\b|c6|sicoob|bradesco|mercado livre|farm[áa]cia|lazer|custos/i;
 function fix(s) {
   s.cfg = Object.assign({reserva: 0, acumDesde: null, tema: 'auto'}, s.cfg || {});
   for (const sec of s.sections) for (const it of sec.items) { it.vals ||= {}; it.pago ||= {}; it.lanc ||= {}; it.tipo ||= 'variavel'; it.modo ||= 'valor'; }
+  if (!s.cfg.mig2) { // v3: gastos do dia a dia (mercado, gasolina, cartões…) passam a ser variáveis
+    for (const sec of s.sections) for (const it of sec.items) if (VARIA.test(it.name) || /CART/i.test(sec.name)) it.tipo = 'variavel';
+    s.cfg.mig2 = true;
+  }
   s.months.sort();
   return s;
 }
@@ -152,10 +158,11 @@ function rMes() {
   for (const s of S.sections) if (s.kind !== 'in') for (const it of s.items) { const v = cell(it, m); if (v > 0) { tot += v; if (it.pago[m]) pg += v; } }
   const pct = tot ? Math.round(pg / tot * 100) : 0;
   const left = r2(tot - pg);
-  let h = `<div class="hero ${sd < 0 ? 'bad' : ''}">
-      <span>${sd < 0 ? 'Vai faltar este mês' : 'Vai sobrar este mês'}</span>
-      <b>${money(Math.abs(sd))}</b>
-      <div class="hero-row"><div><small>Entra</small>${money(R)}</div><div><small>Sai</small>${money(G)}</div><div><small>Acumulado</small>${ac == null ? '—' : money(ac)}</div></div>
+  const pv = S.months[S.months.indexOf(m) - 1];
+  let h = `<div class="hero ${sd < 0 ? 'bad' : 'good'}">
+      <div class="hero-top"><div><span>Saldo do mês</span><b class="${sd < 0 ? 'neg' : 'pos'}">${money(sd)}</b><small class="mut">${sd < 0 ? 'vai faltar' : 'vai sobrar'}${pv ? ` · mês passado ${money(saldo(pv))}` : ''}</small></div>
+        <div class="acc"><span>Acumulado</span><b class="${ac == null ? '' : ac < 0 ? 'neg' : 'pos'}">${ac == null ? '—' : money(ac)}</b></div></div>
+      <div class="hero-row"><div><small>Entra</small><b>${money(R)}</b></div><div><small>Sai</small><b>${money(G)}</b></div></div>
     </div>
     <div class="card paybox"><div class="row"><b>Contas pagas</b><span>${pct}%</span></div><div class="prog"><i style="width:${pct}%"></i></div>
       <p class="small mut" style="margin:6px 0 0">${left > 0 ? `Falta pagar ${money(left)} — toque no círculo quando pagar` : tot ? 'Tudo pago neste mês 🎉' : 'Nenhuma conta neste mês'}</p></div>
@@ -163,9 +170,10 @@ function rMes() {
   for (const s of S.sections) {
     const its = s.items.filter(it => hasCell(it, m) && (cell(it, m) !== 0 || (it.lanc[m] || []).length)), rest = s.items.filter(it => !its.includes(it));
     const np = its.filter(it => it.pago[m]).length;
-    const open = openSecs.has(s.id);
-    h += `<div class="card sec ${s.kind === 'in' ? 'in' : ''}"><div class="sech"><button class="sect" data-act="editsec" data-sec="${s.id}" aria-label="Editar grupo ${esc(gName(s))}">${esc(gName(s))}</button><span class="val">${money(secTot(s, m))}</span></div>
+    const open = openSecs.has(s.id), shut = closedSecs.has(s.id);
+    h += `<div class="card sec ${s.kind === 'in' ? 'in' : ''} ${shut ? 'shut' : ''}"><button class="sech" data-act="fold" data-sec="${s.id}" aria-expanded="${!shut}"><span class="sect">${shut ? '▸' : '▾'} ${esc(gName(s))}</span><span class="val">${money(secTot(s, m))}</span></button>
       <div class="secsub">${its.length ? `${np} de ${its.length} ${s.kind === 'in' ? 'recebidas' : 'pagas'}` : 'Nada neste mês'}</div>`;
+    if (shut) { h += '</div>'; continue; }
     const line = it => {
       const v = cell(it, m), has = hasCell(it, m), p = !!it.pago[m];
       const ls = it.lanc[m] || [], lsum = sumL(it, m);
@@ -182,7 +190,7 @@ function rMes() {
     };
     h += its.map(line).join('');
     if (rest.length) h += `<button class="more" data-act="togsec" data-sec="${s.id}">${open ? '▴ Esconder' : '▾ Mostrar'} ${rest.length} sem valor neste mês</button>${open ? rest.map(line).join('') : ''}`;
-    h += `<div class="secf"><button class="btn link" data-act="additem" data-sec="${s.id}">+ Adicionar</button></div></div>`;
+    h += `<div class="secf"><button class="btn link" data-act="additem" data-sec="${s.id}">+ Adicionar</button><button class="btn link sm mut" data-act="editsec" data-sec="${s.id}">Editar grupo</button></div></div>`;
   }
   h += `</div><div class="btns" style="margin-top:4px"><button class="btn" data-act="addsec">+ Novo grupo</button></div>`;
   el.innerHTML = h;
@@ -208,7 +216,7 @@ function rAno() {
       <div class="mb"><i style="width:${R / mx * 100}%;background:var(--series-1)"></i></div>
       <div class="mb"><i style="width:${G / mx * 100}%;background:var(--series-2)"></i></div>
       <div class="row small mut"><span>Entra ${money(R)}</span><span>Sai ${money(G)}</span></div>
-      ${ac != null ? `<div class="small mut">Acumulado: <b class="${ac < 0 ? 'neg' : ''}">${money(ac)}</b></div>` : ''}
+      ${ac != null ? `<div class="small mut">Acumulado: <b class="${ac < 0 ? 'neg' : 'pos'}">${money(ac)}</b></div>` : ''}
     </button>`;
   }
   h += `</div><div class="legend"><span><i style="background:var(--series-1)"></i>Entra (receitas)</span><span><i style="background:var(--series-2)"></i>Sai (gastos)</span></div>`;
@@ -230,7 +238,7 @@ function rPainel() {
     <div class="kpi"><span>Despesas ${pYear}</span><b>${money(G)}</b></div>
     <div class="kpi"><span>Saldo previsto</span><b class="${SD < 0 ? 'neg' : 'pos'}">${money(SD)}</b></div>
     <div class="kpi"><span>Saldo sem extras</span><b class="${SD - EX < 0 ? 'neg' : 'pos'}">${money(SD - EX)}</b><small>sem PLR, 13º e extras</small></div>
-    <div class="kpi"><span>Final com reserva</span><b>${money(SD + (+S.cfg.reserva || 0))}</b><small>reserva: ${money(S.cfg.reserva)}</small></div>
+    <div class="kpi"><span>Final com reserva</span><b class="${SD + (+S.cfg.reserva || 0) < 0 ? 'neg' : 'pos'}">${money(SD + (+S.cfg.reserva || 0))}</b><small>reserva: ${money(S.cfg.reserva)}</small></div>
   </div>`;
   h += `<div class="card"><h3>Receitas × gastos por mês</h3><div class="legend"><span><i style="background:var(--series-1)"></i>Receitas</span><span><i style="background:var(--series-2)"></i>Gastos</span></div><div class="chart" id="ch1"></div></div>`;
   h += `<div class="card"><h3>Saldo de cada mês</h3><p class="small mut" style="margin:2px 0 6px">Acima da linha sobra dinheiro; abaixo, falta.</p><div class="chart" id="ch2"></div></div>`;
@@ -319,7 +327,13 @@ function rAjustes() {
   ${famCard()}
   <div class="card"><h3>Aparência</h3><div class="chips" style="margin-top:8px">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']].map(([v, n]) => `<button class="chip ${S.cfg.tema === v ? 'on' : ''}" data-act="tema" data-t="${v}">${n}</button>`).join('')}</div></div>
   ${S.months.length ? '<div class="card"><h3>Apagar</h3><p class="small mut">Remove todos os dados deste aparelho.</p><button class="btn dan" data-act="wipe">Apagar tudo</button></div>' : ''}
-  <p class="small mut" style="text-align:center">Orçamento · versão 1.0</p>`;
+  ${window.AndroidApp ? '' : `<div class="card"><h3>App para Android</h3><p class="small mut">Instale o Orçamento como um app de verdade, com ícone próprio (sem ser atalho do Chrome).</p><a class="btn pri" href="Orcamento.apk" download>Baixar o app (.apk)</a>
+    <p class="small mut" style="margin-top:8px">Depois de baixar, toque no arquivo e permita instalar (“fontes desconhecidas”). Seus dados continuam os mesmos: é só entrar com sua conta.</p></div>`}
+  <p class="small mut" style="text-align:center">Orçamento · versão 3</p>`;
+  const n = $('#myN'); if (n) n.onchange = async () => {
+    const v = n.value.trim(); if (!v) return;
+    try { await me.updateProfile({displayName: v}); if (fam) await db.doc('orc/' + fam).update({['names.' + me.uid]: v}); toast('Nome salvo'); } catch (e) { toast('Não consegui salvar o nome (' + e.code + ')'); }
+  };
   const r = $('#cfRes'); if (r) r.onchange = () => { const v = parseVal(r.value); if (isNaN(v)) return toast('Valor inválido'); snap(); S.cfg.reserva = v || 0; save('Reserva salva'); };
   const a = $('#cfAc'); if (a) a.onchange = () => { snap(); S.cfg.acumDesde = a.value; save('Salvo'); };
 }
@@ -338,6 +352,8 @@ function editCell(id, m) {
   const [sec, it] = findItem(id); if (!it) return;
   const y = yearOf(m);
   const def = it.tipo === 'fixa' ? 'next' : 'one';
+  const pm = S.months[S.months.indexOf(m) - 1], cv = it.vals[m] ?? 0;
+  const prevTxt = pm && hasCell(it, pm) ? `${mShort(pm)}: ${money(cell(it, pm))}` : '';
   const isL = it.modo === 'lanc';
   const lanc = () => {
     const ls = it.lanc[m] || [], s = sumL(it, m), v = cell(it, m);
@@ -347,13 +363,15 @@ function editCell(id, m) {
   };
   openDlg(`${head(esc(it.name), `${esc(sec.name)} · ${mLong(m)}`)}
     ${isL ? `<p class="small mut">O valor deste mês é a soma dos lançamentos: <b>${money(cell(it, m))}</b></p>` : `
-    <div class="field"><label for="eV">Valor ${sec.kind === 'in' ? 'recebido/previsto' : 'previsto'} (pode digitar contas: 20+58+108)</label><input id="eV" class="bigin" inputmode="decimal" autocomplete="off" value="${it.vals[m] != null ? num(it.vals[m]) : ''}" placeholder="0,00"></div>
-    <div class="lbl">Aplicar em</div>
+    <div class="field"><label for="eV">Valor do mês ${prevTxt ? `<span class="mut" style="font-weight:400">· ${prevTxt}</span>` : ''}</label><input id="eV" class="bigin" inputmode="decimal" autocomplete="off" value="${it.vals[m] != null ? num(it.vals[m]) : ''}" placeholder="0,00"></div>
+    ${sec.kind !== 'in' ? `<div class="addrow"><label for="eA">Gastei mais</label><input id="eA" inputmode="decimal" autocomplete="off" placeholder="ex.: 85,40"><button type="button" class="btn sm" id="eAdd">+ Somar</button></div>
+    <p class="small mut" id="eHint" style="margin:-4px 0 10px">Troque o valor ou some um gasto novo. Aceita contas: 20+58+108.</p>` : ''}
+    <details class="box scope" ${def === 'next' ? 'open' : ''}><summary>Aplicar em: <b id="scLbl">${def === 'next' ? 'este e os próximos meses' : 'só ' + mLong(m)}</b></summary>
     <div class="radios">
       <label><input type="radio" name="sc" value="one" ${def === 'one' ? 'checked' : ''}> Só em ${mLong(m)}</label>
       <label><input type="radio" name="sc" value="next" ${def === 'next' ? 'checked' : ''}> Em ${mShort(m)} e todos os meses seguintes</label>
       <label><input type="radio" name="sc" value="year"> Em todos os meses de ${y}</label>
-    </div>`}
+    </div></details>`}
     <label class="check"><input type="checkbox" id="eP" ${it.pago[m] ? 'checked' : ''}> ${sec.kind === 'in' ? 'Recebido' : 'Pago'} em ${mLong(m)}</label>
     <details class="box" ${isL || (it.lanc[m] || []).length ? 'open' : ''}><summary>Lançamentos do mês ${isL ? '' : '(ex.: compras do mercado)'}</summary><div id="lBox">${lanc()}</div></details>
     <div class="dfoot"><button type="button" class="btn link" id="eCfg">Configurar linha</button><div class="btns"><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri" value="ok">Salvar</button></div></div>`,
@@ -381,7 +399,22 @@ function editCell(id, m) {
   };
   wire();
   $('#eCfg').onclick = () => { dlg.close(); editItem(id); };
-  const e = $('#eV'); if (e && matchMedia('(pointer:fine)').matches) { e.focus(); e.select(); }
+  const e = $('#eV');
+  if (e) {
+    $$('input[name=sc]', form).forEach(r => r.onchange = () => { $('#scLbl').textContent = r.value === 'one' ? 'só ' + mLong(m) : r.value === 'next' ? 'este e os próximos meses' : 'todos os meses de ' + y; });
+    const add = $('#eAdd');
+    if (add) {
+      const doAdd = () => {
+        const a = parseVal($('#eA').value); if (!a || Number.isNaN(a)) { toast('Digite quanto gastou'); $('#eA').focus(); return; }
+        const base = parseVal(e.value); const nv = r2((Number.isNaN(base) || base == null ? 0 : base) + a);
+        e.value = num(nv); $('#eA').value = '';
+        $('#eHint').innerHTML = `Somado ${money(a)} → novo valor <b>${money(nv)}</b>. Toque em Salvar.`;
+      };
+      add.onclick = doAdd;
+      $('#eA').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); doAdd(); } };
+    }
+    e.focus(); e.select();
+  }
 }
 
 function editItem(id, secId) {
@@ -475,6 +508,7 @@ document.addEventListener('click', e => {
   else if (a === 'restore') { if (S.months.length && !confirm('Restaurar substitui todos os dados atuais. Continuar?')) return; $('#fileJson').click(); }
   else if (a === 'novo') startBlank();
   else if (a === 'seed') askSeed();
+  else if (a === 'fold') { const k = b.dataset.sec; closedSecs.has(k) ? closedSecs.delete(k) : closedSecs.add(k); localStorage.setItem('orcamento.fechados', JSON.stringify([...closedSecs])); render(); }
   else if (a === 'togsec') { openSecs.has(b.dataset.sec) ? openSecs.delete(b.dataset.sec) : openSecs.add(b.dataset.sec); render(); }
   else if (a === 'openm') { cur = b.dataset.m; location.hash = '#mes'; }
   else if (a === 'invite') shareInvite();
@@ -499,6 +533,11 @@ function startBlank() {
 
 /* ---------- arquivos ---------- */
 function download(blob, name) {
+  if (window.AndroidApp && AndroidApp.save) {
+    const r = new FileReader();
+    r.onload = () => AndroidApp.save(name, blob.type || 'application/octet-stream', String(r.result).split(',')[1]);
+    r.readAsDataURL(blob); return;
+  }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
@@ -571,7 +610,7 @@ function importWb(wb) {
     const vs = Object.values(it.vals).filter(v => v), cnt = {};
     vs.forEach(v => cnt[v] = (cnt[v] || 0) + 1);
     const top = Math.max(0, ...Object.values(cnt));
-    if (vs.length >= 4 && top / vs.length >= 0.8) it.tipo = 'fixa';
+    if (vs.length >= 4 && top / vs.length >= 0.8 && !VARIA.test(desc) && !/CART/i.test(sec.name)) it.tipo = 'fixa';
     if (sec.kind === 'in' && /extra|plr|13|d[ée]cimo|b[ôo]nus/i.test(desc)) it.extra = true;
     if (/empr[ée]stimo|financiamento|parcelamento/i.test(desc)) it.divida = true;
     sec.items.push(it);
@@ -782,6 +821,7 @@ function stateReady(label) {
 function inviteLink() { return location.origin + location.pathname + '?f=' + fam; }
 async function shareInvite() {
   const link = inviteLink(), text = 'Esse é o nosso orçamento da família. Abra o link, crie sua senha e pronto:';
+  if (window.AndroidApp && AndroidApp.share) { AndroidApp.share(text + ' ' + link); return; }
   if (navigator.share) { try { await navigator.share({title: 'Orçamento da família', text, url: link}); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text + ' ' + link); toast('Link copiado. Cole no WhatsApp.'); } catch { prompt('Copie o link:', link); }
 }
@@ -794,6 +834,7 @@ function famCard() {
     ${famDoc && famDoc.by ? `<p class="small mut">Última alteração por ${esc(famDoc.by)}${famDoc.t && famDoc.t.toDate ? ' em ' + famDoc.t.toDate().toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}) : ''}.</p>` : ''}
     <div class="btns"><button class="btn pri" data-act="invite">Convidar (enviar link)</button></div>
     <p class="small mut" style="margin-top:8px">Mande o link para quem vai usar junto. A pessoa abre, cria a conta dela e já vê tudo. Qualquer mudança aparece na hora nos dois celulares.</p>
+    <div class="field" style="margin-top:10px"><label for="myN">Seu nome</label><input id="myN" value="${esc(myName())}" autocomplete="given-name"></div>
     <p class="small mut">Conta: ${esc(me.email)}</p>
     <div class="btns"><button class="btn sm" data-act="logout">Sair da conta</button><button class="btn sm dan" data-act="leave">Sair do orçamento</button></div></div>`;
 }
@@ -865,6 +906,18 @@ function askSeed() {
       .catch(() => toast('Senha errada. Confira e tente de novo.'));
     return false;
   });
+}
+
+/* arrastar o dedo para o lado troca o mês */
+{
+  let x0 = null, y0 = 0;
+  const box = $('#v-mes');
+  box.addEventListener('touchstart', e => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; }, {passive: true});
+  box.addEventListener('touchend', e => {
+    if (x0 == null || view !== 'mes') return;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { setCur(dx < 0 ? 1 : -1); toast(mLong(cur)); }
+  }, {passive: true});
 }
 
 /* ---------- aviso ---------- */
