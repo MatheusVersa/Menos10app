@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function inFam(f) {
+      return f is string && exists(/databases/$(database)/documents/fams/$(f)) &&
+        request.auth.uid in get(/databases/$(database)/documents/fams/$(f)).data.members;
+    }
+    match /users/{uid} {
+      allow read: if signed() && (request.auth.uid == uid || inFam(resource.data.get('fam', null)));
+      allow write: if signed() && request.auth.uid == uid;
+    }
+    match /fams/{code} {
+      allow get: if signed() && request.auth.uid in resource.data.members;
+      allow create: if signed() && request.resource.data.keys().hasOnly(['members'])
+        && request.resource.data.members == [request.auth.uid];
+      allow update: if signed() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) && (
+        (!(request.auth.uid in resource.data.members) && resource.data.members.size() < 6 &&
+          request.resource.data.members.toSet() == resource.data.members.toSet().union([request.auth.uid].toSet()))
+        || (request.auth.uid in resource.data.members &&
+          request.resource.data.members.toSet() == resource.data.members.toSet().difference([request.auth.uid].toSet()))
+      );
+    }
+  }
+}
