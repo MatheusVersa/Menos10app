@@ -21,5 +21,26 @@ service cloud.firestore {
           request.resource.data.members.toSet() == resource.data.members.toSet().difference([request.auth.uid].toSet()))
       );
     }
+
+    // ---------- Orçamento (app /orcamento) ----------
+    // orcu/{uid}: só guarda qual orçamento a pessoa usa.
+    match /orcu/{uid} {
+      allow read, write: if signed() && request.auth.uid == uid;
+    }
+    // orc/{codigo}: o orçamento da família. Só membros leem e editam.
+    // Quem tem o código (link do convite) pode se adicionar; até 4 pessoas.
+    match /orc/{code} {
+      allow get: if signed() && request.auth.uid in resource.data.members;
+      allow create: if signed() && request.resource.data.members == [request.auth.uid];
+      allow update: if signed() && (
+        (request.auth.uid in resource.data.members && request.resource.data.members == resource.data.members)
+        || (!(request.auth.uid in resource.data.members) && resource.data.members.size() < 4 &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'names']) &&
+          request.resource.data.members.toSet() == resource.data.members.toSet().union([request.auth.uid].toSet()))
+        || (request.auth.uid in resource.data.members &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+          request.resource.data.members.toSet() == resource.data.members.toSet().difference([request.auth.uid].toSet()))
+      );
+    }
   }
 }
