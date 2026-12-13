@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orçamento</title>
+<style>body{margin:0;font:17px/1.5 system-ui,sans-serif;background:#fff;color:#18202a;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;box-sizing:border-box}
+h1{font-size:26px;margin:0 0 8px}p{color:#5b6675;max-width:340px;margin:0 auto 20px}
+button{font:inherit;font-weight:700;background:#1d3557;color:#fff;border:0;border-radius:10px;padding:12px 28px;min-height:48px}
+@media(prefers-color-scheme:dark){body{background:#0f1419;color:#e7ecf2}p{color:#9aa6b4}}</style></head>
+<body><div><h1>Sem internet</h1><p>Na primeira vez, o app precisa de internet para baixar o orçamento da família. Depois ele funciona offline também.</p><button onclick="window.AndroidApp?AndroidApp.retry():location.reload()">Tentar de novo</button></div></body></html>
