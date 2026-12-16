@@ -35,11 +35,11 @@ def string_pool(strings):
 
 # (tag, [(ns?, name, type, value)], children)
 def A(name, typ, val, ns=True): return (ns, name, typ, val)
-MANIFEST = ('manifest', [A('package', T_STR, PKG, False), A('versionCode', T_DEC, 5), A('versionName', T_STR, '4.0')], [
+MANIFEST = ('manifest', [A('package', T_STR, PKG, False), A('versionCode', T_DEC, 6), A('versionName', T_STR, '4.2')], [
     ('uses-sdk', [A('minSdkVersion', T_DEC, 21), A('targetSdkVersion', T_DEC, 29)], []),
     ('uses-permission', [A('name', T_STR, 'android.permission.INTERNET')], []),
     ('uses-permission', [A('name', T_STR, 'android.permission.ACCESS_NETWORK_STATE')], []),
-    ('application', [A('label', T_STR, 'Menos 10 kg'), A('icon', T_REF, ICON_ID), A('allowBackup', T_BOOL, True)], [
+    ('application', [A('label', T_STR, 'Meu Emagrecimento'), A('icon', T_REF, ICON_ID), A('allowBackup', T_BOOL, True)], [
         ('activity', [A('name', T_STR, PKG + '.MainActivity'), A('exported', T_BOOL, True), A('configChanges', T_HEX, 0x5a0)], [
             ('intent-filter', [], [
                 ('action', [A('name', T_STR, 'android.intent.action.MAIN')], []),
